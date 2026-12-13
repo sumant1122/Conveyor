@@ -60,18 +60,18 @@ async fn run_headless(
     println!("-------------------------------------------");
 
     let r_clone = runner.clone();
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         r_clone.run().await;
     });
 
     let mut last_log_indices: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
     let mut finished_jobs: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut any_failed = false;
 
     loop {
         let states = runner.states.lock().await.clone();
         let mut all_finished = true;
-        let mut any_failed = false;
 
         for state in &states {
             let logs = &state.logs;
@@ -101,17 +101,21 @@ async fn run_headless(
         }
 
         if all_finished && !states.is_empty() {
-            println!("-------------------------------------------");
-            if any_failed {
-                println!("❌ Pipeline FAILED");
-                std::process::exit(1);
-            } else {
-                println!("✨ Pipeline SUCCESS");
-                return Ok(());
-            }
+            // Wait for hooks and history to complete before exiting
+            let _ = handle.await;
+            break;
         }
 
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    println!("-------------------------------------------");
+    if any_failed {
+        println!("❌ Pipeline FAILED");
+        std::process::exit(1);
+    } else {
+        println!("✨ Pipeline SUCCESS");
+        Ok(())
     }
 }
 
